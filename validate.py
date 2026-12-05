@@ -38,20 +38,41 @@ def clean_text(text: str, max_len: int) -> tuple[str | None, str | None]:
     return t, None
 
 
-def parse_time(text: str) -> str | None:
-    """Accepts 19:00, 7pm, 7:30pm, 5.30pm, 5 30 pm, 1930. Returns HH:MM or None."""
+def parse_time_options(text: str) -> list[str]:
+    """Reads a time of day. Returns [] if unreadable, one HH:MM if clear, two (AM, PM) if ambiguous.
+    Accepts 19:00, 7pm, 7:30pm, 5.30pm, 5 30 pm, 1930, 515.
+    No am/pm: 13-23 and 0 are 24-hour; 12 is noon; 1-6 means PM (nobody plays padel at 5am);
+    7-11 is ambiguous, so the bot asks."""
     t = (text or "").strip().lower().replace(" ", "")
     m = re.fullmatch(r"(\d{1,2})(?:[:.]?(\d{2}))?(am|pm)?", t)
     if not m:
-        return None
+        return []
     h, mi, ap = int(m.group(1)), int(m.group(2) or 0), m.group(3)
-    if ap == "pm" and h < 12:
-        h += 12
-    if ap == "am" and h == 12:
-        h = 0
-    if not (0 <= h <= 23 and 0 <= mi <= 59):
-        return None
-    return f"{h:02d}:{mi:02d}"
+    if not (0 <= mi <= 59):
+        return []
+    if ap:
+        if not (1 <= h <= 12):
+            return []
+        h = h % 12 + (12 if ap == "pm" else 0)
+        return [f"{h:02d}:{mi:02d}"]
+    if not (0 <= h <= 23):
+        return []
+    if h == 0 or h >= 12:
+        return [f"{h:02d}:{mi:02d}"]
+    if h <= 6:
+        return [f"{h + 12:02d}:{mi:02d}"]
+    return [f"{h:02d}:{mi:02d}", f"{h + 12:02d}:{mi:02d}"]
+
+
+def parse_time(text: str) -> str | None:
+    """HH:MM when the time is clear, None if unreadable or ambiguous (7-11 with no am/pm)."""
+    opts = parse_time_options(text)
+    return opts[0] if len(opts) == 1 else None
+
+
+def fmt_clock(hhmm: str) -> str:
+    h, m = int(hhmm[:2]), hhmm[3:]
+    return f"{h % 12 or 12}:{m} {'AM' if h < 12 else 'PM'}"
 
 
 def start_timestamp(date_str: str, hhmm: str) -> int:
@@ -71,6 +92,14 @@ def fmt_when(ts: int, comma: bool = True) -> str:
     """e.g. 'Sat 5 Dec, 19:00'. Portable: avoids %-d, which crashes on Windows."""
     dt = datetime.fromtimestamp(ts, SGT)
     return f"{dt:%a} {dt.day} {dt:%b}{',' if comma else ''} {dt:%H:%M}"
+
+
+def fmt_range(ts: int, minutes: int | None) -> str:
+    """e.g. 'Sat 5 Dec, 19:00-20:30'. Without a duration, just the start."""
+    if not minutes:
+        return fmt_when(ts)
+    end = datetime.fromtimestamp(ts + minutes * 60, SGT)
+    return f"{fmt_when(ts)}-{end:%H:%M}"
 
 
 def fmt_day(d) -> str:

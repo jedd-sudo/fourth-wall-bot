@@ -5,12 +5,12 @@ BOT_START = """👋 <b>Welcome to Fourth Wall</b>: never play a player short.
 <b>Looking for a game?</b>
 1. Watch the group for match cards
 2. Tap <b>Request to join</b> on a card (it opens this chat; press Start once)
-3. The host gets your request. If they approve, I message you the court details and the host's Telegram
+3. The host gets your request. If they approve, I message you the match details and the host's Telegram contact, and the host gets yours
 
 <b>Need a 4th?</b>
 1. Book your court first (Playtomic or the venue's own booking)
 2. Send /post here
-3. Pick the area, venue, day and time, then level, who it's open to, free or paid, how many players, and your court details
+3. Pick the area, venue, day, start time and how long (60, 90 or 120 min), then level, who it's open to, free or paid, and how many players. Next choose friendly or ranked, who brings balls, and when to pay. Court number and notes are optional
 4. Tap <b>Post</b>. Your match appears in the group
 5. I'll DM you each request. Tap Approve or Decline
 
@@ -21,7 +21,7 @@ BOT_START = """👋 <b>Welcome to Fourth Wall</b>: never play a player short.
 
 <b>Good to know</b>
 • You must be in the community group to post or join
-• No links, @handles or phone numbers in match details. Contacts are shared only after approval
+• No links, @handles or phone numbers in match details. Telegram contacts are swapped after approval, and you can choose to share your number too
 • Pick the level that really fits. If unsure, go lower
 • Can't make it? Cancel in /mymatches so the spot reopens for others"""
 
@@ -34,12 +34,13 @@ Never play a player short.
 3. <b>Chat:</b> ask questions, find regular partners, share tips
 
 <b>Match cards show</b>
-📍 venue and court · 🕖 day and time · 🏅 level (Bronze, Silver, Gold) · 👥 who it's open to · 💲 free or paid · spots left
+📍 venue and court · 🕖 day, time and length · 🏅 level (Bronze, Silver, Gold) · 👥 who it's open to · friendly or ranked · 💲 free or paid and when to pay · 🎾 who brings balls · spots left
 
 <b>House rules</b>
 • No links, ads or promos. They're deleted automatically (3 strikes = 24h mute)
 • Don't post phone numbers here. The bot shares contacts after a host approves
 • Show up, or cancel in the bot so someone else can take the spot
+• Cards for games that start without filling up are removed automatically
 • Be honest about your level and be kind to beginners"""
 
 BOT_SHORT_DESCRIPTION = "Find a 4th for padel and pickleball in Singapore."

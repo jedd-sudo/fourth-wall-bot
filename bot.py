@@ -33,7 +33,10 @@ from telegram.ext import (
 import cards
 import guides
 from db import DB
-from validate import SGT, clean_text, contains_link, fmt_day, fmt_when, parse_price, parse_time, start_timestamp
+from validate import (
+    SGT, clean_text, contains_link, fmt_clock, fmt_day, fmt_range, fmt_when,
+    parse_price, parse_time_options, start_timestamp,
+)
 
 from dotenv import load_dotenv
 
@@ -58,7 +61,7 @@ AREAS = [a for a in AREA_ORDER if any(v["area"] == a for v in VENUES)] + sorted(
     {v["area"] for v in VENUES} - set(AREA_ORDER)
 )
 
-(VENUE, VENUE_OTHER, DATE, TIME, LEVEL, GENDER, PAID, PRICE, SPOTS, COURT, NOTES, CONFIRM) = range(12)
+(VENUE, VENUE_OTHER, DATE, TIME, DURATION, LEVEL, GENDER, PAID, PRICE, SPOTS, DETAILS, COURT, NOTES, CONFIRM) = range(14)
 
 RULES = (
     "Community rules:\n"
@@ -183,7 +186,7 @@ async def request_join(update: Update, ctx: ContextTypes.DEFAULT_TYPE, match_id:
     await ctx.bot.send_message(
         m["host_id"],
         f"🙋 {who} wants to join your match at {m['venue_name']} "
-        f"({fmt_when(m['start_ts'], comma=False)}).",
+        f"({fmt_range(m['start_ts'], m['duration_min']).replace(',', '')}).",
         reply_markup=Markup([[Btn("✅ Approve", callback_data=f"ap:{jid}"), Btn("✖ Decline", callback_data=f"dc:{jid}")]]),
     )
 
@@ -209,16 +212,72 @@ async def host_decision(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if left == 0:
         db.set_status(m["id"], "full")
     await q.edit_message_text(f"✅ Approved {j['name']}. Spots left: {left}")
-    when = fmt_when(m["start_ts"])
+    when = fmt_range(m["start_ts"], m["duration_min"])
+    place = m["venue_name"] + (f" · {m['court']}" if m["court"] else "")
+    price = ("$%d each" % m["price"]) + (f" ({m['pay_when'].lower()})" if m["pay_when"] else "") if m["price"] else "Free"
+    host_ref = contact_ref(m["host_id"], m["host_name"], m["host_username"])
+    player_ref = contact_ref(j["user_id"], j["name"], j["username"])
     await ctx.bot.send_message(
         j["user_id"],
-        f"🎉 You're in!\n📍 {m['venue_name']} · {m['court']}\n🕖 {when}\n"
-        f"💲 {'$%d each' % m['price'] if m['price'] else 'Free'}\n"
-        f"Host: @{m['host_username']}\n\nMessage your host to confirm details.",
+        f"🎉 You're in!\n📍 {esc(place)}\n🕖 {when}\n💲 {esc(price)}\n"
+        f"{esc(' · '.join(x for x in (m['match_type'], m['balls']) if x))}\n"
+        f"Host: {host_ref}\n\nMessage your host to confirm the details.",
+        parse_mode=ParseMode.HTML, reply_markup=share_number_markup(m["host_id"], "host"),
+    )
+    await ctx.bot.send_message(
+        m["host_id"],
+        f"📇 Your player: {player_ref}\nThey have your contact too.",
+        parse_mode=ParseMode.HTML, reply_markup=share_number_markup(j["user_id"], "player"),
     )
     if left == 0:
         await ctx.bot.send_message(m["host_id"], "Your match is now full 🎾")
     await refresh_card(ctx, m["id"])
+
+
+def esc(text) -> str:
+    from html import escape
+    return escape(str(text or ""))
+
+
+def contact_ref(uid: int, name: str, username: str | None) -> str:
+    """A tappable Telegram contact. Includes the @username when there is one."""
+    link = f'<a href="tg://user?id={uid}">{esc(name)}</a>'
+    return f"{link} (@{esc(username)})" if username else link
+
+
+def share_number_markup(other_id: int, who: str):
+    return Markup([[Btn(f"📱 Also share my number with the {who}", callback_data=f"ph:{other_id}")]])
+
+
+async def share_number_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Optional. The user chooses to send their own phone number to the person they were matched with."""
+    q = update.callback_query
+    other = int(q.data.split(":")[1])
+    if not db.are_matched(q.from_user.id, other):
+        return await q.answer("Not allowed.", show_alert=True)
+    ctx.user_data["share_to"] = other
+    await q.answer()
+    await q.message.reply_text(
+        "Tap the button below to send your number to them. Only they will see it. Skip this if you'd rather not.",
+        reply_markup=ReplyKeyboardMarkup(
+            [[KeyboardButton("📱 Send my number", request_contact=True)], [KeyboardButton("Cancel")]],
+            resize_keyboard=True, one_time_keyboard=True,
+        ),
+    )
+
+
+async def got_contact(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    c = update.message.contact
+    other = ctx.user_data.pop("share_to", None)
+    if not other or c.user_id != update.effective_user.id or not db.are_matched(update.effective_user.id, other):
+        return await update.message.reply_text("That didn't work. Tap the share button on your match message again.", reply_markup=main_menu())
+    await ctx.bot.send_contact(other, phone_number=c.phone_number, first_name=update.effective_user.first_name)
+    await update.message.reply_text("Sent ✅", reply_markup=main_menu())
+
+
+async def cancel_share(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    ctx.user_data.pop("share_to", None)
+    await update.message.reply_text("OK, not shared.", reply_markup=main_menu())
 
 
 # ---------- /post conversation ----------
@@ -299,26 +358,60 @@ async def pick_date(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def prompt_time(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    await ask(update, "🕖 What time? e.g. 7pm, 5.30pm, 19:30", [back_row("date")])
+    await ask(update, "🕖 What time does it start? e.g. 7pm, 5.30pm, 19:30", [back_row("date")])
     return TIME
 
 
 async def got_time(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    hhmm = parse_time(update.message.text)
-    if not hhmm:
+    opts = parse_time_options(update.message.text)
+    if not opts:
         await update.message.reply_text("Couldn't read that. Try 7pm, 5.30pm or 19:30.", reply_markup=Markup([back_row("date")]))
         return TIME
+    if len(opts) == 2:  # 7-11 with no am/pm: ask
+        ctx.user_data["time_opts"] = opts
+        await update.message.reply_text(
+            "AM or PM?",
+            reply_markup=Markup([[Btn(fmt_clock(o), callback_data=f"t:{i}") for i, o in enumerate(opts)], back_row("date")]),
+        )
+        return TIME
+    return await set_time(update, ctx, opts[0])
+
+
+async def pick_time_ampm(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    opts = ctx.user_data.get("time_opts")
+    if not opts:
+        return await prompt_time(update, ctx)
+    return await set_time(update, ctx, opts[int(update.callback_query.data.split(":")[1])])
+
+
+async def set_time(update: Update, ctx: ContextTypes.DEFAULT_TYPE, hhmm: str):
     m = ctx.user_data["m"]
     ts = start_timestamp(m["date"], hhmm)
     if ts < time.time() + 30 * 60:
-        await update.message.reply_text("That's in the past (or under 30 min away). Try another time.", reply_markup=Markup([back_row("date")]))
+        if update.callback_query:
+            await update.callback_query.answer()
+            await update.callback_query.edit_message_text(
+                "That's in the past (or under 30 min away). Try another time.", reply_markup=Markup([back_row("date")]))
+        else:
+            await update.message.reply_text("That's in the past (or under 30 min away). Try another time.", reply_markup=Markup([back_row("date")]))
         return TIME
     m["start_ts"] = ts
+    return await prompt_duration(update, ctx)
+
+
+async def prompt_duration(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    rows = [[Btn(f"{d} min", callback_data=f"u:{d}") for d in cards.DURATIONS], back_row("time")]
+    await ask(update, "⏱ How long is the game?", rows)
+    return DURATION
+
+
+async def pick_duration(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    ctx.user_data["m"]["duration_min"] = int(update.callback_query.data.split(":")[1])
     return await prompt_level(update, ctx)
 
 
 async def prompt_level(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    await ask(update, "🏅 Level?", keyboard_rows(cards.LEVELS, "l") + [back_row("time")])
+    await ask(update, "🏅 Level?", keyboard_rows(cards.LEVELS, "l") + [back_row("duration")])
     return LEVEL
 
 
@@ -370,28 +463,73 @@ async def prompt_spots(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 async def pick_spots(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     ctx.user_data["m"]["needed"] = int(update.callback_query.data.split(":")[1])
-    return await prompt_court(update, ctx)
+    m = ctx.user_data["m"]
+    m.setdefault("match_type", cards.MATCH_TYPES[0])
+    m.setdefault("balls", cards.BALLS[0])
+    m["pay_when"] = (m.get("pay_when") or cards.PAY_WHEN[0]) if m.get("price") else None
+    return await prompt_details(update, ctx)
+
+
+def tick(label, on):
+    return ("✓ " if on else "") + label
+
+
+async def prompt_details(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    m = ctx.user_data["m"]
+    rows = [
+        [Btn(tick(t, m["match_type"] == t), callback_data=f"x:t{i}") for i, t in enumerate(cards.MATCH_TYPES)],
+        [Btn(tick(t, m["balls"] == t), callback_data=f"x:b{i}") for i, t in enumerate(cards.BALLS)],
+    ]
+    if m.get("price"):
+        rows.append([Btn(tick(t, m["pay_when"] == t), callback_data=f"x:p{i}") for i, t in enumerate(cards.PAY_WHEN)])
+    rows.append([Btn("Next ➡️", callback_data="x:next")])
+    rows.append(back_row("spots"))
+    await ask(update, "🎯 Match details. Tap to change, then Next.", rows)
+    return DETAILS
+
+
+async def pick_details(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    code = update.callback_query.data.split(":")[1]
+    m = ctx.user_data["m"]
+    if code == "next":
+        return await prompt_court(update, ctx)
+    kind, i = code[0], int(code[1:])
+    if kind == "t":
+        m["match_type"] = cards.MATCH_TYPES[i]
+    elif kind == "b":
+        m["balls"] = cards.BALLS[i]
+    elif kind == "p" and m.get("price"):
+        m["pay_when"] = cards.PAY_WHEN[i]
+    return await prompt_details(update, ctx)
 
 
 async def prompt_court(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    await ask(update, "🏟 Court details? e.g. Court 3, already booked under my name", [back_row("spots")])
+    await ask(
+        update,
+        "🏟 Court number? e.g. Court 3 (optional)",
+        [[Btn("Skip", callback_data="k:skip")], back_row("details")],
+    )
     return COURT
 
 
 async def got_court(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    text, err = clean_text(update.message.text, 80)
-    if err:
-        await update.message.reply_text(err, reply_markup=Markup([back_row("spots")]))
-        return COURT
-    ctx.user_data["m"]["court"] = text
+    if update.callback_query:
+        ctx.user_data["m"]["court"] = ""
+    else:
+        text, err = clean_text(update.message.text, 40)
+        if err:
+            await update.message.reply_text(err, reply_markup=Markup([[Btn("Skip", callback_data="k:skip")], back_row("details")]))
+            return COURT
+        ctx.user_data["m"]["court"] = text
     return await prompt_notes(update, ctx)
 
 
 async def prompt_notes(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await ask(
         update,
-        "📝 Anything else players should know? (optional)\n\n"
-        "No links, @handles or phone numbers please. I share your Telegram contact automatically when you approve a player.",
+        "📝 Anything else players should know? (optional)\n"
+        "e.g. court booked under my name, bring water, where to meet.\n\n"
+        "No links, @handles or phone numbers please. I share contacts automatically when you approve a player.",
         [[Btn("Skip", callback_data="n:skip")], back_row("court")],
     )
     return NOTES
@@ -427,9 +565,9 @@ async def preview(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 PROMPTS = {
-    "area": prompt_area, "date": prompt_date, "time": prompt_time, "level": prompt_level,
-    "gender": prompt_gender, "paid": prompt_paid, "spots": prompt_spots, "court": prompt_court,
-    "notes": prompt_notes,
+    "area": prompt_area, "date": prompt_date, "time": prompt_time, "duration": prompt_duration,
+    "level": prompt_level, "gender": prompt_gender, "paid": prompt_paid, "spots": prompt_spots,
+    "details": prompt_details, "court": prompt_court, "notes": prompt_notes,
 }
 
 
@@ -447,7 +585,8 @@ async def confirm(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     m = ctx.user_data["m"]
     fields = {k: m.get(k) for k in (
         "host_id", "host_username", "host_name", "venue_id", "venue_name", "court",
-        "start_ts", "level", "gender", "price", "needed", "notes")}
+        "start_ts", "level", "gender", "price", "needed", "notes",
+        "duration_min", "match_type", "balls", "pay_when")}
     mid = db.create_match(**fields)
     row = db.get_match(mid)
     msg = await ctx.bot.send_message(
@@ -493,9 +632,16 @@ async def cancel_match(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def expire_job(ctx: ContextTypes.DEFAULT_TYPE):
+    """Unfilled matches whose start time has passed: remove the card. Filled matches stay visible."""
     for m in db.expired_open_matches(int(time.time())):
         db.set_status(m["id"], "expired")
-        await refresh_card(ctx, m["id"])
+        if not m["card_msg_id"]:
+            continue
+        try:
+            await ctx.bot.delete_message(GROUP_ID, m["card_msg_id"])
+        except Exception as e:  # too old or already gone: fall back to marking it ended
+            log.warning("could not delete card %s: %s", m["id"], e)
+            await refresh_card(ctx, m["id"])
 
 
 # ---------- community: anti-bot gate + link blocking ----------
@@ -626,13 +772,15 @@ def main():
             VENUE: [back, CallbackQueryHandler(pick_area, pattern=r"^a:"), CallbackQueryHandler(pick_venue, pattern=r"^v:")],
             VENUE_OTHER: [back, MessageHandler(text_input, venue_other)],
             DATE: [back, CallbackQueryHandler(pick_date, pattern=r"^d:")],
-            TIME: [back, MessageHandler(text_input, got_time)],
+            TIME: [back, CallbackQueryHandler(pick_time_ampm, pattern=r"^t:"), MessageHandler(text_input, got_time)],
+            DURATION: [back, CallbackQueryHandler(pick_duration, pattern=r"^u:")],
             LEVEL: [back, CallbackQueryHandler(pick_level, pattern=r"^l:")],
             GENDER: [back, CallbackQueryHandler(pick_gender, pattern=r"^g:")],
             PAID: [back, CallbackQueryHandler(pick_paid, pattern=r"^p:")],
             PRICE: [back, MessageHandler(text_input, got_price)],
             SPOTS: [back, CallbackQueryHandler(pick_spots, pattern=r"^s:")],
-            COURT: [back, MessageHandler(text_input, got_court)],
+            DETAILS: [back, CallbackQueryHandler(pick_details, pattern=r"^x:")],
+            COURT: [back, CallbackQueryHandler(got_court, pattern=r"^k:"), MessageHandler(text_input, got_court)],
             NOTES: [
                 back,
                 CallbackQueryHandler(got_notes, pattern=r"^n:"),
@@ -655,6 +803,9 @@ def main():
     app.add_handler(MessageHandler(filters.Regex("^" + re.escape(MENU_MY) + "$") & private, mymatches))
     app.add_handler(MessageHandler(filters.Regex("^" + re.escape(MENU_HELP) + "$") & private, help_cmd))
     app.add_handler(CallbackQueryHandler(host_decision, pattern=r"^(ap|dc):"))
+    app.add_handler(CallbackQueryHandler(share_number_start, pattern=r"^ph:"))
+    app.add_handler(MessageHandler(filters.CONTACT & private, got_contact))
+    app.add_handler(MessageHandler(filters.Regex("^Cancel$") & private, cancel_share))
     app.add_handler(CallbackQueryHandler(cancel_match, pattern=r"^cm:"))
     app.add_handler(MessageHandler(filters.Chat(GROUP_ID) & ~filters.COMMAND, moderate), group=1)
     app.job_queue.run_repeating(expire_job, interval=300, first=30)
