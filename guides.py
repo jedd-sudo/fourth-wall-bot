@@ -1,6 +1,6 @@
 """User-facing guide texts. Edit freely: the bot sends these as-is (Telegram HTML)."""
 
-BOT_START = """👋 <b>Welcome to Fourth Wall</b>: never play a player short.
+BOT_START = """👋 <b>Welcome to The Fourth Wall</b>: never play a player short.
 
 <b>Looking for a game?</b>
 1. Tap <b>🔎 Find a game</b> below (or send /matches) to see open games. They're also posted as cards in the group
@@ -18,6 +18,7 @@ BOT_START = """👋 <b>Welcome to Fourth Wall</b>: never play a player short.
 /matches: see open games
 /post: post a match
 /mymatches: see or cancel your matches
+/newsletter: get The Fourth Wall newsletter by email
 /help: show this guide
 
 <b>Good to know</b>
@@ -26,7 +27,7 @@ BOT_START = """👋 <b>Welcome to Fourth Wall</b>: never play a player short.
 • Pick the level that really fits. If unsure, go lower
 • Can't make it? Cancel in /mymatches so the spot reopens for others"""
 
-GROUP_PIN = """🎾 <b>Welcome to Fourth Wall | Padel SG</b>
+GROUP_PIN = """🎾 <b>Welcome to The Fourth Wall | Padel SG</b>
 Never play a player short.
 
 <b>How it works</b>
@@ -44,7 +45,12 @@ Never play a player short.
 • Cards for games that start without filling up are removed automatically
 • Be honest about your level and be kind to beginners"""
 
-BOT_SHORT_DESCRIPTION = "Find a 4th for padel and pickleball in Singapore."
+ASK_EMAIL = """📬 <b>Optional: The Fourth Wall newsletter</b>
+Club rankings, racket reviews and court news from around Asia, by email.
+
+Send your email address to sign up, or tap /skip. I only use it for the newsletter, and every issue has an unsubscribe link."""
+
+BOT_SHORT_DESCRIPTION ="Find a 4th for padel and pickleball in Singapore."
 
 BOT_DESCRIPTION = (
     "Never play a player short. Request to join open padel and pickleball matches, "
@@ -55,5 +61,6 @@ COMMANDS = [
     ("matches", "Find a game"),
     ("post", "Post a match"),
     ("mymatches", "See or cancel your matches"),
+    ("newsletter", "Get our newsletter by email"),
     ("help", "How to use this bot"),
 ]

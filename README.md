@@ -39,6 +39,15 @@ Run tests: `pytest`
 4. Add a persistent volume mounted at `/data`.
 5. Run a single instance only (polling bots must not run twice with the same token).
 
+## Newsletter sign-up (optional)
+
+After `/start`, the bot asks for an email once per player. Players can answer, tap `/skip`, or sign up later with `/newsletter`.
+
+- Emails are saved to the `players` table in Neon Postgres, keyed by Telegram id. The `onboarding_step` column is `ASK_EMAIL` until they answer and `DONE` after (a skip leaves `email` empty).
+- New emails are then added to Beehiiv through its subscriptions API, which the free plan includes. Your publication's double opt-in setting applies.
+- Set `DATABASE_URL` to turn the step on. Add `BEEHIIV_API_KEY` and `BEEHIIV_PUBLICATION_ID` to send emails to Beehiiv as well. Without them, emails are only saved to Neon.
+- If Neon is unreachable, `/start` still works and the question is skipped. If Beehiiv rejects an email, the bot logs the HTTP status (never the address) and the email stays in Neon.
+
 ## Adding venues
 
 Edit `venues.json` and open a PR. `booking_url` must be the venue's own public booking page (optional).

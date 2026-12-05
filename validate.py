@@ -104,3 +104,15 @@ def fmt_range(ts: int, minutes: int | None) -> str:
 
 def fmt_day(d) -> str:
     return f"{d:%a} {d.day} {d:%b}"
+
+
+_LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+_EMAIL_ADDRESS = re.compile(r"[a-z0-9._%+'-]+@(?:" + _LABEL + r"\.)+[a-z]{2,}")
+
+
+def parse_email(text: str) -> str | None:
+    """A newsletter email address, trimmed and lower-cased, or None if it doesn't look like one."""
+    email = (text or "").strip().lower()
+    if len(email) > 254 or ".." in email or not _EMAIL_ADDRESS.fullmatch(email):
+        return None
+    return email

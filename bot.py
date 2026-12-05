@@ -2,6 +2,7 @@
 
 Run:  cp .env.example .env && python bot.py
 """
+import asyncio
 import logging
 import os
 import random
@@ -33,9 +34,11 @@ from telegram.ext import (
 import cards
 import guides
 from db import DB
+from newsletter import Beehiiv
+from players import Players
 from validate import (
     SGT, clean_text, contains_link, fmt_clock, fmt_day, fmt_range, fmt_when,
-    parse_price, parse_time_options, start_timestamp,
+    parse_email, parse_price, parse_time_options, start_timestamp,
 )
 
 from dotenv import load_dotenv
@@ -54,7 +57,11 @@ MAX_PENDING_REQUESTS = int(os.environ.get("MAX_PENDING_REQUESTS", "5"))
 # On hosts with a persistent /data folder (FadeHost, Railway volume, Docker), keep the database there.
 DEFAULT_DB = "/data/need4th.db" if os.path.isdir("/data") else "need4th.db"
 db = DB(os.environ.get("DB_PATH", DEFAULT_DB))
-VENUES = cards.load_venues(os.environ.get("VENUES_FILE", "venues.json"))
+# Optional newsletter step: emails go to Neon's players table, then to Beehiiv. Unset = step off.
+players = Players(os.environ.get("DATABASE_URL"))
+newsletter = Beehiiv(os.environ.get("BEEHIIV_API_KEY"), os.environ.get("BEEHIIV_PUBLICATION_ID"))
+EMAIL_WAIT = 15 * 60  # seconds a typed message still counts as the answer to the email question
+VENUES =cards.load_venues(os.environ.get("VENUES_FILE", "venues.json"))
 VENUE_BY_ID = {v["id"]: v for v in VENUES}
 AREA_ORDER = ["Central", "East", "North-East", "West", "South"]
 AREAS = [a for a in AREA_ORDER if any(v["area"] == a for v in VENUES)] + sorted(
@@ -157,8 +164,10 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         except ValueError:
             pass
     if arg == "matches":  # link from the captcha welcome: t.me/<bot>?start=matches
-        return await find_games(update, ctx)
-    await send_guide(update)
+        await find_games(update, ctx)
+    else:
+        await send_guide(update)
+    await offer_newsletter(update, ctx)  # not after a join link: that guest is mid-request
 
 
 async def send_guide(update: Update):
@@ -173,6 +182,82 @@ async def send_guide(update: Update):
 async def help_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type == "private":
         await send_guide(update)
+
+
+# ---------- optional newsletter email: the ASK_EMAIL step, /skip, /newsletter ----------
+def who(update: Update):
+    u = update.effective_user
+    return u.id, u.username, u.first_name
+
+
+def waiting_for_email(ctx: ContextTypes.DEFAULT_TYPE) -> bool:
+    asked = ctx.user_data.get("ask_email")
+    return asked is not None and time.time() - asked < EMAIL_WAIT
+
+
+async def ask_email(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    ctx.user_data.pop("share_to", None)  # one typed answer pending at a time
+    ctx.user_data["ask_email"] = time.time()
+    await update.effective_chat.send_message(guides.ASK_EMAIL, parse_mode=ParseMode.HTML)
+
+
+async def offer_newsletter(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """After /start, asks for an email until the player sends one or taps /skip. Never blocks /start."""
+    if not players.enabled:
+        return
+    try:
+        ask_now = await asyncio.to_thread(players.open_email_step, *who(update))
+    except Exception as e:
+        log.warning("players: could not open the email step for %s: %s", update.effective_user.id, e)
+        return
+    if ask_now:
+        await ask_email(update, ctx)
+
+
+async def newsletter_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Sign up, or change the saved email, any time."""
+    if not players.enabled:
+        return await update.message.reply_text("Newsletter sign-up isn't open yet.")
+    await ask_email(update, ctx)
+
+
+async def skip_email(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    if not waiting_for_email(ctx):
+        return await update.message.reply_text("Nothing to skip right now.", reply_markup=main_menu())
+    ctx.user_data.pop("ask_email", None)
+    try:
+        await asyncio.to_thread(players.skip_email, *who(update))
+    except Exception as e:  # they'll just be asked again on their next /start
+        log.warning("players: could not record a skip for %s: %s", update.effective_user.id, e)
+    await update.message.reply_text(
+        "No problem. Send /newsletter any time if you change your mind.", reply_markup=main_menu()
+    )
+
+
+async def got_email(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    email = parse_email(update.message.text)
+    if not email:
+        return await update.message.reply_text("That doesn't look like an email address. Send it again, or tap /skip.")
+    ctx.user_data.pop("ask_email", None)
+    try:
+        await asyncio.to_thread(players.save_email, *who(update), email)
+    except Exception as e:
+        log.warning("players: could not save the email for %s: %s", update.effective_user.id, e)
+        return await update.message.reply_text(
+            "Sorry, I couldn't save that just now. Try /newsletter again later.", reply_markup=main_menu()
+        )
+    await update.message.reply_text(
+        "✅ You're on the list for The Fourth Wall newsletter. If a confirmation email arrives, tap its link to finish.",
+        reply_markup=main_menu(),
+    )
+    await newsletter.subscribe(email)  # logs failures; the email is already safe in Neon
+
+
+async def on_text(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Private text no other handler took: the answer to the email question, or a typed phone number."""
+    if waiting_for_email(ctx):
+        return await got_email(update, ctx)
+    await share_typed(update, ctx)
 
 
 # ---------- join flow ----------
@@ -313,14 +398,31 @@ async def share_number_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     other = int(q.data.split(":")[1])
     if not db.are_matched(q.from_user.id, other):
         return await q.answer("Not allowed.", show_alert=True)
+    ctx.user_data.pop("ask_email", None)  # one typed answer pending at a time
     ctx.user_data["share_to"] = other
     await q.answer()
     await q.message.reply_text(
         "Tap the button below to send your number to them. Only they will see it. Skip this if you'd rather not.",
-        reply_markup=ReplyKeyboardMarkup(
-            [[KeyboardButton("📱 Send my number", request_contact=True)], [KeyboardButton("Cancel")]],
-            resize_keyboard=True, one_time_keyboard=True,
-        ),
+        reply_markup=share_keyboard(),
+    )
+
+
+def share_keyboard():
+    return ReplyKeyboardMarkup(
+        [[KeyboardButton("📱 Send my number", request_contact=True)], [KeyboardButton("Cancel")]],
+        resize_keyboard=True, one_time_keyboard=True,
+    )
+
+
+async def share_typed(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Text typed while a number share is waiting. Only the contact button counts, because
+    Telegram vouches that the number is the sender's own, so a typed number is never passed on."""
+    if "share_to" not in ctx.user_data:
+        return
+    await update.message.reply_text(
+        "To share your number, tap 📱 Send my number below. I only pass on numbers sent with that button, "
+        "so typed ones aren't shared. Tap Cancel if you'd rather not.",
+        reply_markup=share_keyboard(),
     )
 
 
@@ -872,6 +974,10 @@ def main():
     app.add_handler(MessageHandler(filters.CONTACT & private, got_contact))
     app.add_handler(MessageHandler(filters.Regex("^Cancel$") & private, cancel_share))
     app.add_handler(CallbackQueryHandler(cancel_match, pattern=r"^cm:"))
+    app.add_handler(CommandHandler("newsletter", newsletter_cmd, private))
+    app.add_handler(CommandHandler("skip", skip_email, private))
+    # Last in group 0, so /post answers, menu buttons and Cancel are matched first.
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & private, on_text))
     app.add_handler(MessageHandler(filters.Chat(GROUP_ID) & ~filters.COMMAND, moderate), group=1)
     app.job_queue.run_repeating(expire_job, interval=300, first=30)
     app.run_polling(allowed_updates=Update.ALL_TYPES)
