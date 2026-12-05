@@ -70,15 +70,17 @@ RULES = (
     "• Be respectful; show up or tell your host\n"
 )
 
+MENU_FIND = "🔎 Find a game"
 MENU_POST = "🎾 Post a match"
 MENU_MY = "📋 My matches"
 MENU_HELP = "❓ How it works"
+FIND_LIMIT = 5  # open games listed by Find a game / /matches
 
 
 def main_menu():
     """Persistent buttons shown above the keyboard in the bot chat."""
     return ReplyKeyboardMarkup(
-        [[KeyboardButton(MENU_POST)], [KeyboardButton(MENU_MY), KeyboardButton(MENU_HELP)]],
+        [[KeyboardButton(MENU_FIND), KeyboardButton(MENU_POST)], [KeyboardButton(MENU_MY), KeyboardButton(MENU_HELP)]],
         resize_keyboard=True, is_persistent=True,
     )
 
@@ -113,14 +115,18 @@ async def ask(update: Update, text: str, rows=None):
         await update.effective_message.reply_text(text, reply_markup=markup)
 
 
+def booking_rows(match):
+    venue = VENUE_BY_ID.get(match["venue_id"])
+    if venue and venue.get("booking_url"):
+        return [[Btn("🔗 Venue booking page", url=venue["booking_url"])]]
+    return []
+
+
 def card_markup(ctx, match, left):
     if match["status"] != "open" or left <= 0:
         return None
     rows = [[Btn("🙋 Request to join", url=f"https://t.me/{ctx.bot.username}?start=join_{match['id']}")]]
-    venue = VENUE_BY_ID.get(match["venue_id"])
-    if venue and venue.get("booking_url"):
-        rows.append([Btn("🔗 Venue booking page", url=venue["booking_url"])])
-    return Markup(rows)
+    return Markup(rows + booking_rows(match))
 
 
 async def refresh_card(ctx, match_id: int):
@@ -144,11 +150,14 @@ async def refresh_card(ctx, match_id: int):
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if update.effective_chat.type != "private":
         return
-    if ctx.args and ctx.args[0].startswith("join_"):
+    arg = ctx.args[0] if ctx.args else ""
+    if arg.startswith("join_"):
         try:
-            return await request_join(update, ctx, int(ctx.args[0][5:]))
+            return await request_join(update, ctx, int(arg[5:]))
         except ValueError:
             pass
+    if arg == "matches":  # link from the captcha welcome: t.me/<bot>?start=matches
+        return await find_games(update, ctx)
     await send_guide(update)
 
 
@@ -167,21 +176,30 @@ async def help_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 # ---------- join flow ----------
-async def request_join(update: Update, ctx: ContextTypes.DEFAULT_TYPE, match_id: int):
+async def request_join(update: Update, ctx: ContextTypes.DEFAULT_TYPE, match_id: int) -> bool:
+    """Sends the host a join request. Called from a card's /start link or a Find a game button.
+    Returns True when a request was sent."""
     u = update.effective_user
+    say = update.effective_chat.send_message
     m = db.get_match(match_id)
     if not m or m["status"] != "open":
-        return await update.message.reply_text("This match is no longer open.")
+        await say("This match is no longer open.")
+        return False
     if not await is_member(ctx, u.id):
-        return await update.message.reply_text(f"Join the community first, then tap again. {INVITE_LINK}")
+        await say(f"Join the community first, then tap again. {INVITE_LINK}")
+        return False
     if u.id == m["host_id"]:
-        return await update.message.reply_text("That's your own match 🙂")
+        await say("That's your own match 🙂")
+        return False
     if db.pending_count_for_user(u.id) >= MAX_PENDING_REQUESTS:
-        return await update.message.reply_text("You have too many pending requests. Wait for hosts to reply.")
+        await say("You have too many pending requests. Wait for hosts to reply.")
+        return False
     jid = db.add_join(match_id, u.id, u.username, u.full_name)
     if jid is None:
-        return await update.message.reply_text("You've already requested this match.")
-    await update.message.reply_text("✅ Request sent. I'll message you when the host replies.")
+        await say("You've already requested this match.")
+        return False
+    # The menu keyboard here gives guests who arrived from a group card the bot's buttons too.
+    await say("✅ Request sent. I'll message you when the host replies.", reply_markup=main_menu())
     who = f"{u.full_name}" + (f" (@{u.username})" if u.username else "")
     await ctx.bot.send_message(
         m["host_id"],
@@ -189,6 +207,46 @@ async def request_join(update: Update, ctx: ContextTypes.DEFAULT_TYPE, match_id:
         f"({fmt_range(m['start_ts'], m['duration_min']).replace(',', '')}).",
         reply_markup=Markup([[Btn("✅ Approve", callback_data=f"ap:{jid}"), Btn("✖ Decline", callback_data=f"dc:{jid}")]]),
     )
+    return True
+
+
+# ---------- Find a game (/matches) ----------
+async def find_games(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Lists the soonest open games, each with a Request to join button.
+    Members only: the group is private, so its games are too."""
+    if update.effective_chat.type != "private":
+        return
+    u = update.effective_user
+    say = update.effective_chat.send_message
+    if not await is_member(ctx, u.id):
+        return await say(f"Join the community first to see open games: {INVITE_LINK}", reply_markup=main_menu())
+    games = [
+        m for m in db.open_matches(int(time.time()), exclude_host=u.id, limit=FIND_LIMIT + 1)
+        if db.spots_left(m["id"]) > 0
+    ]
+    if not games:
+        return await say(
+            "No open games right now. New ones are posted in the group as hosts add them, or post your own with /post.",
+            reply_markup=main_menu(),
+        )
+    await say("🔎 Open games, soonest first. Tap Request to join and I'll pass it to the host.", reply_markup=main_menu())
+    for m in games[:FIND_LIMIT]:
+        rows = [[Btn("🙋 Request to join", callback_data=f"rq:{m['id']}")]] + booking_rows(m)
+        await say(cards.render(m, db.spots_left(m["id"])), parse_mode=ParseMode.HTML, reply_markup=Markup(rows))
+    if len(games) > FIND_LIMIT:
+        await say(f"Showing the {FIND_LIMIT} soonest. The rest are in the group.")
+
+
+async def request_from_list(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Request to join tapped on a Find a game card."""
+    q = update.callback_query
+    await q.answer()
+    try:
+        match_id = int(q.data.split(":")[1])
+    except ValueError:
+        return
+    if await request_join(update, ctx, match_id):
+        await q.edit_message_reply_markup(reply_markup=None)
 
 
 async def host_decision(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -669,7 +727,11 @@ async def on_captcha(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if int(q.data.split(":")[1]) == state["answer"]:
         await ctx.bot.approve_chat_join_request(state["chat"], q.from_user.id)
         ctx.bot_data["captcha"].pop(q.from_user.id, None)
-        await q.edit_message_text("✅ You're in! Check the pinned message in the group for how it works, or send /help here.")
+        # A link, not a callback: the bot can't message someone who hasn't pressed Start yet.
+        await q.edit_message_text(
+            "✅ You're in! Tap Find a game to see open matches. The pinned message in the group explains the rest.",
+            reply_markup=Markup([[Btn("🔎 Find a game", url=f"https://t.me/{ctx.bot.username}?start=matches")]]),
+        )
     else:
         state["tries"] += 1
         if state["tries"] >= 2:
@@ -760,7 +822,7 @@ def main():
     app = Application.builder().token(TOKEN).post_init(post_init).build()
 
     back = CallbackQueryHandler(go_back, pattern=r"^b:")
-    menu_texts = filters.Regex("^(" + "|".join(re.escape(t) for t in (MENU_POST, MENU_MY, MENU_HELP)) + ")$")
+    menu_texts = filters.Regex("^(" + "|".join(re.escape(t) for t in (MENU_FIND, MENU_POST, MENU_MY, MENU_HELP)) + ")$")
     text_input = filters.TEXT & ~filters.COMMAND & ~menu_texts
     private = filters.ChatType.PRIVATE
     conv = ConversationHandler(
@@ -802,6 +864,9 @@ def main():
     app.add_handler(CommandHandler("mymatches", mymatches, private))
     app.add_handler(MessageHandler(filters.Regex("^" + re.escape(MENU_MY) + "$") & private, mymatches))
     app.add_handler(MessageHandler(filters.Regex("^" + re.escape(MENU_HELP) + "$") & private, help_cmd))
+    app.add_handler(CommandHandler("matches", find_games, private))
+    app.add_handler(MessageHandler(filters.Regex("^" + re.escape(MENU_FIND) + "$") & private, find_games))
+    app.add_handler(CallbackQueryHandler(request_from_list, pattern=r"^rq:"))
     app.add_handler(CallbackQueryHandler(host_decision, pattern=r"^(ap|dc):"))
     app.add_handler(CallbackQueryHandler(share_number_start, pattern=r"^ph:"))
     app.add_handler(MessageHandler(filters.CONTACT & private, got_contact))

@@ -95,6 +95,13 @@ class DB:
     def active_match_count(self, host_id: int, now: int) -> int:
         return len(self.host_matches(host_id, now))
 
+    def open_matches(self, now: int, exclude_host: int | None = None, limit: int = 5):
+        """Open games that haven't started yet, soonest first, skipping exclude_host's own."""
+        return self.conn.execute(
+            "SELECT * FROM matches WHERE status='open' AND start_ts>=? AND host_id IS NOT ? ORDER BY start_ts LIMIT ?",
+            (now, exclude_host, limit),
+        ).fetchall()
+
     # joins
     def add_join(self, match_id: int, user_id: int, username: str | None, name: str):
         """Returns join id, or None if this user already requested."""

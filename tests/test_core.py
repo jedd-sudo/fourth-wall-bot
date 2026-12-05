@@ -80,6 +80,20 @@ def test_expiry_and_limits():
     assert db.pending_count_for_user(99) == 1
 
 
+def test_open_matches_soonest_first():
+    db = DB(":memory:")
+    now = int(time.time())
+    later = make_match(db, start_ts=now + 7200)
+    soon = make_match(db, start_ts=now + 3600)
+    make_match(db, host_id=7, start_ts=now + 1800)  # the asking player's own match
+    make_match(db, start_ts=now - 60)  # already started
+    db.set_status(make_match(db), "full")
+    db.set_status(make_match(db), "cancelled")
+    assert [m["id"] for m in db.open_matches(now, exclude_host=7)] == [soon, later]
+    assert len(db.open_matches(now)) == 3
+    assert [m["id"] for m in db.open_matches(now, exclude_host=7, limit=1)] == [soon]
+
+
 def test_card_render_escapes_html():
     db = DB(":memory:")
     mid = make_match(db, court="<b>Court</b> 1", price=15, gender="Female only")

@@ -3,8 +3,8 @@
 BOT_START = """👋 <b>Welcome to Fourth Wall</b>: never play a player short.
 
 <b>Looking for a game?</b>
-1. Watch the group for match cards
-2. Tap <b>Request to join</b> on a card (it opens this chat; press Start once)
+1. Tap <b>🔎 Find a game</b> below (or send /matches) to see open games. They're also posted as cards in the group
+2. Tap <b>Request to join</b> on the one you want. From a group card it opens this chat; press Start once
 3. The host gets your request. If they approve, I message you the match details and the host's Telegram contact, and the host gets yours
 
 <b>Need a 4th?</b>
@@ -15,6 +15,7 @@ BOT_START = """👋 <b>Welcome to Fourth Wall</b>: never play a player short.
 5. I'll DM you each request. Tap Approve or Decline
 
 <b>Handy commands</b>
+/matches: see open games
 /post: post a match
 /mymatches: see or cancel your matches
 /help: show this guide
@@ -29,7 +30,7 @@ GROUP_PIN = """🎾 <b>Welcome to Fourth Wall | Padel SG</b>
 Never play a player short.
 
 <b>How it works</b>
-1. <b>Find a game:</b> match cards appear here. Tap <b>Request to join</b>, then press Start in the bot (one time only)
+1. <b>Find a game:</b> match cards appear here, or open the bot and tap 🔎 Find a game. Tap <b>Request to join</b>, then press Start in the bot (one time only)
 2. <b>Need a 4th?</b> Open the bot, send /post, answer a few quick questions, and your match is posted here
 3. <b>Chat:</b> ask questions, find regular partners, share tips
 
@@ -51,6 +52,7 @@ BOT_DESCRIPTION = (
 )
 
 COMMANDS = [
+    ("matches", "Find a game"),
     ("post", "Post a match"),
     ("mymatches", "See or cancel your matches"),
     ("help", "How to use this bot"),

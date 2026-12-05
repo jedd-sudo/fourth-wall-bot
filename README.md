@@ -8,7 +8,7 @@ Works with any booking platform (Playtomic, Book&Go, Syltek, ...) because it nev
 1. Hosts DM the bot, `/post`, and fill a fixed template: venue, day, time, level (Bronze/Silver/Gold),
    open/male only/female only, free or paid, players needed, court details.
 2. The bot posts a card in the community group. No free-form links, @handles, emails or phone numbers are accepted in any field.
-3. Players tap **Request to join**. The host approves or declines in DM.
+3. Players tap **Request to join** on a card, or tap **🔎 Find a game** (`/matches`) in the bot to see open games. The host approves or declines in DM.
 4. On approval, the player gets the host's Telegram username and the match details. Contacts are never public.
 
 ## Community safety
