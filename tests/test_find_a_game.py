@@ -17,6 +17,10 @@ os.environ["DB_PATH"] = ":memory:"
 os.environ["VENUES_FILE"] = str(ROOT / "venues.json")
 os.environ["GROUP_ID"] = "-100123"
 os.environ["BOT_TOKEN"] = "123456:TEST"
+# Empty, not unset: load_dotenv() never overrides a variable that exists, so a real .env can't reach Neon or Beehiiv.
+os.environ["DATABASE_URL"] = ""
+os.environ["BEEHIIV_API_KEY"] = ""
+os.environ["BEEHIIV_PUBLICATION_ID"] = ""
 
 import bot  # noqa: E402
 from db import DB  # noqa: E402
@@ -226,10 +230,11 @@ def callback_update(a, data):
 
 
 def routed_to(a, update):
-    """The callback of the first group-0 handler that accepts the update, as PTB picks it."""
+    """The callback of the first group-0 handler that accepts the update, as PTB picks it.
+    A ConversationHandler has no single callback, so it is returned itself."""
     for h in a.handlers[0]:
         if h.check_update(update):
-            return h.callback
+            return getattr(h, "callback", h)
     return None
 
 
