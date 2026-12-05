@@ -1,0 +1,19 @@
+[
+  {"id": "loveall-west", "name": "Love All (West Coast)", "area": "West", "booking_url": ""},
+  {"id": "padelstation-chevrons", "name": "PadelStation The Chevrons", "area": "West", "booking_url": ""},
+  {"id": "skypark-padel", "name": "SkyPark Padel (Ulu Pandan)", "area": "West", "booking_url": "https://playtomic.com/clubs/skypark-padel"},
+  {"id": "padelco-onenorth", "name": "the padel co. (One North)", "area": "West", "booking_url": ""},
+  {"id": "padel-x-expo", "name": "Padel X (Expo Hall 7)", "area": "East", "booking_url": "https://playtomic.com/clubs/padel-x-singapore"},
+  {"id": "padelco-changi", "name": "the padel co. (Changi)", "area": "East", "booking_url": ""},
+  {"id": "play-padel-bedok", "name": "Play! Padel Bedok", "area": "East", "booking_url": ""},
+  {"id": "ricochet-laguna", "name": "Ricochet Padel (Laguna National)", "area": "East", "booking_url": ""},
+  {"id": "tsa-jalan-kayu", "name": "The Sports Arina (Jalan Kayu)", "area": "North-East", "booking_url": ""},
+  {"id": "pickle-padel-movement", "name": "Pickle Padel Movement (Woodleigh)", "area": "North-East", "booking_url": "https://playtomic.com/clubs/pickle-padel-movement"},
+  {"id": "prime-dempsey", "name": "Prime Padel (Dempsey)", "area": "Central", "booking_url": ""},
+  {"id": "prime-havelock", "name": "Prime Padel (Grand Copthorne Waterfront)", "area": "Central", "booking_url": ""},
+  {"id": "cage-padel-tribe", "name": "The Cage Padel Tribe (Dempsey)", "area": "Central", "booking_url": ""},
+  {"id": "pop-padel-redhill", "name": "Pop Padel (Redhill)", "area": "Central", "booking_url": ""},
+  {"id": "padelco-bugis", "name": "the padel co. (Bugis)", "area": "Central", "booking_url": ""},
+  {"id": "ricochet-sentosa", "name": "Ricochet Padel (Sentosa)", "area": "South", "booking_url": ""},
+  {"id": "mandala-sentosa", "name": "Mandala Racquet Club (Sentosa, members only)", "area": "South", "booking_url": ""}
+]
