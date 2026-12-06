@@ -198,7 +198,7 @@ def waiting_for_email(ctx: ContextTypes.DEFAULT_TYPE) -> bool:
 async def ask_email(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     ctx.user_data.pop("share_to", None)  # one typed answer pending at a time
     ctx.user_data["ask_email"] = time.time()
-    await update.effective_chat.send_message(guides.ASK_EMAIL, parse_mode=ParseMode.HTML)
+    await update.effective_chat.send_message(guides.ASK_EMAIL, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
 
 
 async def offer_newsletter(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
