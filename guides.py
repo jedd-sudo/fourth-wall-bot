@@ -48,7 +48,7 @@ Never play a player short.
 ASK_EMAIL = """📬 <b>Optional: The Fourth Wall newsletter</b>
 Club rankings, racket reviews and court news from around Asia, by email.
 
-Send your email address to sign up, or tap /skip. I only use it for the newsletter, and every issue has an unsubscribe link."""
+Send your email address to sign up, or tap /skip. I only use it for the newsletter, and every issue has an unsubscribe link. <a href="https://thefourthwallpadel.pages.dev/privacy/">Privacy notice</a>"""
 
 BOT_SHORT_DESCRIPTION ="Find a 4th for padel and pickleball in Singapore."
 
