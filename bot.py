@@ -45,8 +45,8 @@ from dotenv import load_dotenv
 
 load_dotenv()  # reads .env next to bot.py (works on Windows, Mac, Linux)
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")logging.getLogger("httpx").setLevel(logging.WARNING)
-log = logging.getLogger("need4th")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 TOKEN = os.environ.get("BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN", "")
 GROUP_ID = int(os.environ.get("GROUP_ID", "0"))
