@@ -96,7 +96,7 @@ def waiting_ctx(asked_ago=0):
 def test_first_start_shows_the_guide_then_asks_for_email(neon):
     up, ctx = update("/start"), make_ctx()
     asyncio.run(bot.start(up, ctx))
-    assert replies(up)[0].startswith(guides.BOT_START)
+    assert replies(up)[0] == bot.guide_text()
     assert up.effective_chat.texts() == [guides.ASK_EMAIL]
     assert neon.calls == [("open", USER, "sam", "Sam")]
     assert bot.waiting_for_email(ctx)
@@ -129,7 +129,7 @@ def test_neon_down_never_blocks_start(neon):
     neon.fail = True
     up, ctx = update("/start"), make_ctx()
     asyncio.run(bot.start(up, ctx))
-    assert replies(up)[0].startswith(guides.BOT_START)
+    assert replies(up)[0] == bot.guide_text()
     assert up.effective_chat.texts() == []
     assert not bot.waiting_for_email(ctx)
 
