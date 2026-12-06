@@ -106,6 +106,25 @@ def fmt_day(d) -> str:
     return f"{d:%a} {d.day} {d:%b}"
 
 
+_NOT_TAG = re.compile(r"[^a-z0-9_-]")
+
+
+def clean_tag(raw: str) -> str:
+    """A /start link tag (t.me/<bot>?start=web-home-top), cleaned the way the website's botLink()
+    builds it: lower-case, anything outside a-z 0-9 _ - becomes '-', at most 64 characters."""
+    return _NOT_TAG.sub("-", (raw or "").lower())[:64]
+
+
+def is_reserved_payload(tag: str) -> bool:
+    """The bot's own /start payloads: join_<id> from a match card, matches from the captcha welcome."""
+    return tag.startswith("join_") or tag == "matches"
+
+
+def parse_ids(raw: str | None) -> frozenset[int]:
+    """Telegram user ids from an env var such as ADMIN_IDS="12345, 67890". Anything else is ignored."""
+    return frozenset(int(x) for x in re.split(r"[\s,]+", raw or "") if x.isdigit())
+
+
 _LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
 _EMAIL_ADDRESS = re.compile(r"[a-z0-9._%+'-]+@(?:" + _LABEL + r"\.)+[a-z]{2,}")
 

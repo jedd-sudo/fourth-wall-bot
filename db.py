@@ -35,7 +35,17 @@ CREATE TABLE IF NOT EXISTS joins (
   created_ts INTEGER NOT NULL,
   UNIQUE(match_id, user_id)
 );
+-- How many /start links with each tag were opened per day (Singapore date). Nothing about who.
+CREATE TABLE IF NOT EXISTS start_counts (
+  day TEXT NOT NULL,          -- YYYY-MM-DD
+  tag TEXT NOT NULL,          -- e.g. web-home-top, ig-bio-nl
+  n INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, tag)
+);
 """
+
+MAX_TAGS_PER_DAY = 200  # new tags past this on one day share the OTHER_TAG row, so typed junk can't grow the file
+OTHER_TAG = "(other)"  # brackets can't occur in a cleaned tag
 
 
 class DB:
@@ -145,3 +155,41 @@ class DB:
                WHERE j.user_id=? AND j.status='pending' AND m.status='open'""",
             (user_id,),
         ).fetchone()[0]
+
+    # /start link counts (aggregates only)
+    def count_start(self, day: str, tag: str, max_tags: int = MAX_TAGS_PER_DAY):
+        """Adds 1 to the day's count for tag."""
+        known = self.conn.execute("SELECT 1 FROM start_counts WHERE day=? AND tag=?", (day, tag)).fetchone()
+        if not known:
+            tags_today = self.conn.execute("SELECT COUNT(*) FROM start_counts WHERE day=?", (day,)).fetchone()[0]
+            if tags_today >= max_tags:
+                tag = OTHER_TAG
+        self.conn.execute(
+            "INSERT INTO start_counts (day, tag, n) VALUES (?,?,1) ON CONFLICT(day, tag) DO UPDATE SET n = n + 1",
+            (day, tag),
+        )
+        self.conn.commit()
+
+    def start_counts_since(self, day: str) -> dict:
+        """{tag: opens} from day (YYYY-MM-DD) to today."""
+        return dict(self.conn.execute(
+            "SELECT tag, SUM(n) FROM start_counts WHERE day >= ? GROUP BY tag", (day,)
+        ).fetchall())
+
+    def activity_since(self, ts: int) -> dict:
+        """Counts for /stats. Approved: requests made since ts that a host approved.
+        New players: people whose first game posted or join request is since ts."""
+        one = lambda sql: self.conn.execute(sql, (ts,)).fetchone()[0]  # noqa: E731
+        return {
+            "games": one("SELECT COUNT(*) FROM matches WHERE created_ts >= ?"),
+            "requests": one("SELECT COUNT(*) FROM joins WHERE created_ts >= ?"),
+            "approved": one("SELECT COUNT(*) FROM joins WHERE status='approved' AND created_ts >= ?"),
+            "new_players": one(
+                """SELECT COUNT(*) FROM (
+                     SELECT MIN(ts) AS first_ts FROM (
+                       SELECT host_id AS uid, created_ts AS ts FROM matches
+                       UNION ALL SELECT user_id, created_ts FROM joins
+                     ) GROUP BY uid
+                   ) WHERE first_ts >= ?"""
+            ),
+        }

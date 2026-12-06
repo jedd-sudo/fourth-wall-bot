@@ -45,6 +45,17 @@ ON CONFLICT (telegram_id) DO UPDATE SET
 """
 
 
+# For /stats: counts only. The table has no "email given at" column, so the windows go by when the
+# player first opened the bot (created_at); the last number is every email on file.
+SQL_EMAIL_COUNTS = """
+SELECT
+    count(*) FILTER (WHERE email IS NOT NULL AND created_at >= %(since7)s),
+    count(*) FILTER (WHERE email IS NOT NULL AND created_at >= %(since30)s),
+    count(*) FILTER (WHERE email IS NOT NULL)
+FROM players
+"""
+
+
 class Players:
     def __init__(self, url: str | None):
         self.url = (url or "").strip() or None
@@ -70,3 +81,8 @@ class Players:
 
     def skip_email(self, telegram_id: int, username: str | None, first_name: str | None) -> None:
         self._run(SQL_SKIP_EMAIL, {"id": telegram_id, "username": username, "first_name": first_name})
+
+    def email_counts(self, since7, since30) -> tuple[int, int, int]:
+        """(emails from players first seen since since7, ... since since30, all emails on file)."""
+        row = self._run(SQL_EMAIL_COUNTS, {"since7": since7, "since30": since30}, fetch=True)
+        return tuple(int(n) for n in row)

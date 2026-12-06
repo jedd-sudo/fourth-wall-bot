@@ -35,7 +35,7 @@ Run tests: `pytest`
 
 1. Push this folder to a private GitHub repo (`.env` is git-ignored; never commit your token).
 2. Create a project from the repo. The included `Dockerfile` is detected automatically.
-3. Set environment variables: `BOT_TOKEN` (or `TELEGRAM_BOT_TOKEN`), `GROUP_ID`, `COMMUNITY_INVITE_LINK`. If a `/data` folder exists the bot stores its database there automatically; otherwise set `DB_PATH`.
+3. Set environment variables: `BOT_TOKEN` (or `TELEGRAM_BOT_TOKEN`), `GROUP_ID`, `COMMUNITY_INVITE_LINK`, and optionally `ADMIN_IDS` for `/stats`. If a `/data` folder exists the bot stores its database there automatically; otherwise set `DB_PATH`.
 4. Add a persistent volume mounted at `/data`.
 5. Run a single instance only (polling bots must not run twice with the same token).
 
@@ -47,6 +47,19 @@ After `/start`, the bot asks for an email once per player. Players can answer, t
 - New emails are then added to Beehiiv through its subscriptions API, which the free plan includes. Your publication's double opt-in setting applies.
 - Set `DATABASE_URL` to turn the step on. Add `BEEHIIV_API_KEY` and `BEEHIIV_PUBLICATION_ID` to send emails to Beehiiv as well. Without them, emails are only saved to Neon.
 - If Neon is unreachable, `/start` still works and the question is skipped. If Beehiiv rejects an email, the bot logs the HTTP status (never the address) and the email stays in Neon.
+- A link whose tag ends in `-nl` (e.g. `t.me/<bot>?start=web-nl`) asks for the email straight away, even if the player skipped the question before. Someone who has never answered sees the guide first, as on any first `/start`.
+
+## Links from the website and Instagram
+
+Links like `t.me/<bot>?start=web-home-top` carry a tag. On each `/start` with a tag, the bot adds 1 to that tag's count for the day (Singapore date) in the `start_counts` table. It stores only the day, the tag and the count: no Telegram id or name, and tags are never logged.
+
+- Tags are cleaned the same way as on the website: lower case, anything outside `a-z 0-9 _ -` becomes `-`, 64 characters at most.
+- `join_<id>` (match cards) and `matches` (captcha welcome) are the bot's own links. They work as before and aren't counted.
+- After 200 different tags in one day, new ones are counted together as `(other)`.
+
+## /stats (admins only)
+
+Set `ADMIN_IDS` to a comma-separated list of Telegram user ids. Those people can send `/stats` in a DM with the bot for counts over the last 7 and 30 days: games posted, join requests, approvals, new players, newsletter emails (from Neon, if `DATABASE_URL` is set) and `/start` opens by tag. It shows totals only, never names, usernames, emails or ids. For anyone else `/stats` gets no reply, like any unknown command.
 
 ## Adding venues
 

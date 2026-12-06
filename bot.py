@@ -37,8 +37,8 @@ from db import DB
 from newsletter import Beehiiv
 from players import Players
 from validate import (
-    SGT, clean_text, contains_link, fmt_clock, fmt_day, fmt_range, fmt_when,
-    parse_email, parse_price, parse_time_options, start_timestamp,
+    SGT, clean_tag, clean_text, contains_link, fmt_clock, fmt_day, fmt_range, fmt_when, is_reserved_payload,
+    parse_email, parse_ids, parse_price, parse_time_options, start_timestamp,
 )
 
 from dotenv import load_dotenv
@@ -54,6 +54,8 @@ GROUP_ID = int(os.environ.get("GROUP_ID", "0"))
 INVITE_LINK = os.environ.get("COMMUNITY_INVITE_LINK", "").strip().replace("https://https://", "https://")  # the bot's own text may contain it
 MAX_ACTIVE_MATCHES = int(os.environ.get("MAX_ACTIVE_MATCHES", "3"))
 MAX_PENDING_REQUESTS = int(os.environ.get("MAX_PENDING_REQUESTS", "5"))
+# Telegram user ids allowed to use /stats, comma-separated. Unset = nobody.
+ADMIN_IDS = parse_ids(os.environ.get("ADMIN_IDS"))
 
 # On hosts with a persistent /data folder (FadeHost, Railway volume, Docker), keep the database there.
 DEFAULT_DB = "/data/need4th.db" if os.path.isdir("/data") else "need4th.db"
@@ -164,6 +166,12 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             return await request_join(update, ctx, int(arg[5:]))
         except ValueError:
             pass
+    # A link from the website or Instagram, e.g. t.me/<bot>?start=web-home-top. Counted per day, nothing about who.
+    tag = clean_tag(arg)
+    if tag and not is_reserved_payload(tag):
+        count_start(tag)
+        if tag.endswith("-nl"):  # "I want the newsletter" links, e.g. web-nl
+            return await newsletter_link(update, ctx)
     if arg == "matches":  # link from the captcha welcome: t.me/<bot>?start=matches
         await find_games(update, ctx)
     else:
@@ -171,12 +179,22 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     await offer_newsletter(update, ctx)  # not after a join link: that guest is mid-request
 
 
+def count_start(tag: str):
+    """Adds 1 to today's count for a /start link tag. Never blocks /start. Logs neither the tag nor the user."""
+    try:
+        db.count_start(datetime.now(SGT).date().isoformat(), tag)
+    except Exception as e:
+        log.warning("could not count a /start link: %s", type(e).__name__)
+
+
+def guide_text() -> str:
+    """The /start and /help guide, with the group's invite link in its first step when one is set."""
+    return guides.BOT_START.replace(guides.INVITE_LINK_SLOT, f": {INVITE_LINK}" if INVITE_LINK else "")
+
+
 async def send_guide(update: Update):
-    text = guides.BOT_START
-    if INVITE_LINK:
-        text += f"\n\n<b>Community:</b> {INVITE_LINK}"
     await update.effective_message.reply_text(
-        text, parse_mode=ParseMode.HTML, disable_web_page_preview=True, reply_markup=main_menu()
+        guide_text(), parse_mode=ParseMode.HTML, disable_web_page_preview=True, reply_markup=main_menu()
     )
 
 
@@ -213,6 +231,22 @@ async def offer_newsletter(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     if ask_now:
         await ask_email(update, ctx)
+
+
+async def newsletter_link(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """/start from a link whose tag ends in -nl: straight to the email question, as /newsletter asks it,
+    even for someone who skipped it before or answered long ago. Someone who has never answered
+    (a new player, say) gets the usual first /start: player recorded, guide with menu, then the question."""
+    if not players.enabled:  # sign-up isn't open: a plain /start
+        return await send_guide(update)
+    try:
+        never_answered = await asyncio.to_thread(players.open_email_step, *who(update))
+    except Exception as e:  # can't tell new from returning, so show the guide; still ask, like /newsletter
+        log.warning("players: could not open the email step for %s: %s", update.effective_user.id, e)
+        never_answered = True
+    if never_answered:
+        await send_guide(update)
+    await ask_email(update, ctx)
 
 
 async def newsletter_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
@@ -908,6 +942,68 @@ async def pinguide(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         )
 
 
+# ---------- /stats (ADMIN_IDS only): aggregate counts, never names, usernames or ids ----------
+STATS_TAG_ROWS = 20  # /start tags listed; the rest are summed into "+N more"
+
+
+def window_start(now_ts: int, days: int) -> datetime:
+    """Midnight, Singapore time, at the start of the last `days` days (today included)."""
+    today = datetime.fromtimestamp(now_ts, SGT).date()
+    return datetime.combine(today - timedelta(days=days - 1), datetime.min.time(), tzinfo=SGT)
+
+
+def stats_row(n7, n30, label: str) -> str:
+    return f"{n7:>4} {n30:>4}  {label}".rstrip()
+
+
+async def email_row(since7: datetime, since30: datetime) -> tuple[str, int | None]:
+    if not players.enabled:
+        return stats_row("-", "-", "emails: not connected"), None
+    try:
+        n7, n30, total = await asyncio.to_thread(players.email_counts, since7, since30)
+    except Exception as e:
+        log.warning("players: could not count emails: %s", type(e).__name__)
+        return stats_row("?", "?", "emails: Neon unavailable"), None
+    return stats_row(n7, n30, "emails"), total
+
+
+async def build_stats(now_ts: int) -> str:
+    since7, since30 = window_start(now_ts, 7), window_start(now_ts, 30)
+    a7, a30 = db.activity_since(int(since7.timestamp())), db.activity_since(int(since30.timestamp()))
+    rows = [stats_row("7d", "30d", "")]
+    for key, label in (("games", "games posted"), ("requests", "join requests"),
+                       ("approved", "approved"), ("new_players", "new players")):
+        rows.append(stats_row(a7[key], a30[key], label))
+    emails, on_file = await email_row(since7, since30)
+    rows.append(emails)
+    notes = ["Approved: requests made in the period that a host approved. "
+             "New players: first game posted or join request in the period."]
+    if on_file is not None:
+        notes.append(f"Emails: players first seen in the period who gave one. {on_file} on file in total.")
+
+    t7, t30 = db.start_counts_since(since7.date().isoformat()), db.start_counts_since(since30.date().isoformat())
+    tags = sorted(t30, key=lambda t: (-t30[t], -t7.get(t, 0), t))
+    if tags:
+        links = [stats_row("7d", "30d", "")] + [stats_row(t7.get(t, 0), t30[t], esc(t)) for t in tags[:STATS_TAG_ROWS]]
+        if len(tags) > STATS_TAG_ROWS:
+            links.append(f"+{len(tags) - STATS_TAG_ROWS} more")
+        links_text = "<pre>" + "\n".join(links) + "</pre>"
+    else:
+        links_text = "No /start links counted yet."
+    return (
+        "📊 <b>Bot stats</b>\nLast 7 and 30 days, Singapore time, today included.\n\n"
+        + "<pre>" + "\n".join(rows) + "</pre>\n" + "\n".join(notes)
+        + "\n\n<b>/start links</b> (opens per tag)\n" + links_text
+    )
+
+
+async def stats_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Admins only. main() routes /stats here only for ADMIN_IDS; anyone else gets an unknown command's silence."""
+    if update.effective_user.id not in ADMIN_IDS:
+        return
+    await update.message.reply_text(await build_stats(int(time.time())), parse_mode=ParseMode.HTML)
+
+
 async def post_init(app: Application):
     """Sets the bot's command menu and start-screen text so you don't need BotFather for these."""
     try:
@@ -977,6 +1073,7 @@ def main():
     app.add_handler(CallbackQueryHandler(cancel_match, pattern=r"^cm:"))
     app.add_handler(CommandHandler("newsletter", newsletter_cmd, private))
     app.add_handler(CommandHandler("skip", skip_email, private))
+    app.add_handler(CommandHandler("stats", stats_cmd, private & filters.User(user_id=ADMIN_IDS)))
     # Last in group 0, so /post answers, menu buttons and Cancel are matched first.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & private, on_text))
     app.add_handler(MessageHandler(filters.Chat(GROUP_ID) & ~filters.COMMAND, moderate), group=1)

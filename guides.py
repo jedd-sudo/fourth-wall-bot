@@ -1,6 +1,12 @@
 """User-facing guide texts. Edit freely: the bot sends these as-is (Telegram HTML)."""
 
+# In BOT_START, the bot puts ": <the group's invite link>" here (COMMUNITY_INVITE_LINK), or nothing if it isn't set.
+INVITE_LINK_SLOT = "{invite_link}"
+
 BOT_START = """👋 <b>Welcome to The Fourth Wall</b>: never play a player short.
+
+<b>First, join the community group</b>
+You must be in it to post or join{invite_link}
 
 <b>Looking for a game?</b>
 1. Tap <b>🔎 Find a game</b> below (or send /matches) to see open games. They're also posted as cards in the group
@@ -22,7 +28,6 @@ BOT_START = """👋 <b>Welcome to The Fourth Wall</b>: never play a player short
 /help: show this guide
 
 <b>Good to know</b>
-• You must be in the community group to post or join
 • No links, @handles or phone numbers in match details. Telegram contacts are swapped after approval, and you can choose to share your number too
 • Pick the level that really fits. If unsure, go lower
 • Can't make it? Cancel in /mymatches so the spot reopens for others"""
