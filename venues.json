@@ -7,7 +7,7 @@
   {"id": "padelco-changi", "name": "the padel co. (Changi)", "area": "East", "booking_url": ""},
   {"id": "play-padel-bedok", "name": "Play! Padel Bedok", "area": "East", "booking_url": ""},
   {"id": "ricochet-laguna", "name": "Ricochet Padel (Laguna National)", "area": "East", "booking_url": ""},
-  {"id": "tsa-jalan-kayu", "name": "The Sports Arina (Jalan Kayu)", "area": "North-East", "booking_url": ""},
+  {"id": "tsa-expo", "name": "The Sports Arina (Expo Hall 10)", "area": "East", "booking_url": "https://playtomic.com/clubs/sph"},
   {"id": "pickle-padel-movement", "name": "Pickle Padel Movement (Woodleigh)", "area": "North-East", "booking_url": "https://playtomic.com/clubs/pickle-padel-movement"},
   {"id": "prime-dempsey", "name": "Prime Padel (Dempsey)", "area": "Central", "booking_url": ""},
   {"id": "prime-havelock", "name": "Prime Padel (Grand Copthorne Waterfront)", "area": "Central", "booking_url": ""},
